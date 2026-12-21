@@ -1,0 +1,118 @@
+"""Campus service catalogue shown on the traditional workbench page."""
+
+from __future__ import annotations
+
+SERVICES = [
+    {
+        "id": "classroom_booking",
+        "name": "教室预定",
+        "subtitle": "查空闲教室，在线预约",
+        "icon": "meeting_room",
+        "enabled": True,
+    },
+    {
+        "id": "my_bookings",
+        "name": "我的预约",
+        "subtitle": "查看或取消教室预约",
+        "icon": "event_available",
+        "enabled": True,
+    },
+    {
+        "id": "timetable",
+        "name": "我的课表",
+        "subtitle": "本周课程安排",
+        "icon": "calendar_month",
+        "enabled": True,
+    },
+    {
+        "id": "student_affairs",
+        "name": "学工系统",
+        "subtitle": "奖助评优",
+        "icon": "school",
+        "enabled": False,
+    },
+    {
+        "id": "academic_affairs",
+        "name": "教务系统",
+        "subtitle": "教务服务",
+        "icon": "account_balance",
+        "enabled": False,
+    },
+    {
+        "id": "campus_mail",
+        "name": "校园邮箱",
+        "subtitle": "师生邮箱",
+        "icon": "mail",
+        "enabled": False,
+    },
+    {
+        "id": "utilities",
+        "name": "水电费充值",
+        "subtitle": "宿舍水电",
+        "icon": "bolt",
+        "enabled": False,
+    },
+    {
+        "id": "network_repair",
+        "name": "网络故障报修",
+        "subtitle": "校园网报修",
+        "icon": "wifi",
+        "enabled": False,
+    },
+    {
+        "id": "activities",
+        "name": "活动管理",
+        "subtitle": "第二课堂",
+        "icon": "campaign",
+        "enabled": False,
+    },
+    {
+        "id": "dormitory",
+        "name": "公寓管理",
+        "subtitle": "住宿服务",
+        "icon": "apartment",
+        "enabled": False,
+    },
+    {
+        "id": "library",
+        "name": "图书借阅",
+        "subtitle": "借书、还书、续借",
+        "icon": "menu_book",
+        "enabled": True,
+    },
+    {
+        "id": "lost_found",
+        "name": "失物招领",
+        "subtitle": "寻物启事",
+        "icon": "inventory_2",
+        "enabled": False,
+    },
+    {
+        "id": "campus_card",
+        "name": "一卡通",
+        "subtitle": "校园卡服务",
+        "icon": "wallet",
+        "enabled": False,
+    },
+    {
+        "id": "shuttle",
+        "name": "校车查询",
+        "subtitle": "校车时刻",
+        "icon": "directions_bus",
+        "enabled": False,
+    },
+    {
+        "id": "library_seat",
+        "name": "图书馆座位",
+        "subtitle": "座位预约",
+        "icon": "event_seat",
+        "enabled": False,
+    },
+    {
+        "id": "repair",
+        "name": "后勤报修",
+        "subtitle": "设施报修，提交后生成记录",
+        "icon": "build",
+        "enabled": True,
+    },
+]
