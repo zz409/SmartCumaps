@@ -57,6 +57,13 @@ REPAIR_OPTIONS: list[dict[str, Any]] = [
         "aliases": ("墙面", "墙壁", "天花板", "地砖", "瓷砖", "地面"),
     },
     {
+        "id": "network",
+        "label": "校园网/网络故障",
+        "hint": "宿舍或教学楼 Wi-Fi、有线网络、网口故障",
+        "requiresDescription": False,
+        "aliases": ("网络", "校园网", "wifi", "Wi-Fi", "无线网", "断网", "网口", "网线", "网速"),
+    },
+    {
         "id": "other",
         "label": "其他",
         "hint": "其他设施问题，请补充问题描述",

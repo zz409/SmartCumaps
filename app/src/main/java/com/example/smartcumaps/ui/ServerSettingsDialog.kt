@@ -15,6 +15,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
@@ -33,12 +34,14 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.smartcumaps.data.AccountUser
 import com.example.smartcumaps.data.CampusApi
 import com.example.smartcumaps.data.HealthInfo
 import com.example.smartcumaps.ui.theme.CampusGreen
 import com.example.smartcumaps.ui.theme.CampusGreenDark
 import com.example.smartcumaps.ui.theme.CampusMuted
 import com.example.smartcumaps.ui.theme.CampusOrange
+import com.example.smartcumaps.ui.theme.CampusOutline
 import com.example.smartcumaps.ui.theme.CampusRed
 import com.example.smartcumaps.ui.theme.CampusText
 
@@ -50,12 +53,19 @@ fun ServerSettingsDialog(
     healthError: String?,
     onDismiss: () -> Unit,
     onSave: (String) -> Unit,
+    account: AccountUser? = null,
+    onLogout: (() -> Unit)? = null,
 ) {
     var text by rememberSaveable { mutableStateOf(baseUrl) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("服务器设置", fontWeight = FontWeight.Bold) },
+        title = {
+            Text(
+                if (account != null) "设置与账号" else "服务器设置",
+                fontWeight = FontWeight.Bold,
+            )
+        },
         text = {
             Column {
                 Text(
@@ -84,7 +94,8 @@ fun ServerSettingsDialog(
                 )
                 Spacer(Modifier.height(8.dp))
                 Text(
-                    text = "模拟器默认：${CampusApi.DEFAULT_BASE_URL}\n真机请填写电脑的局域网地址，例如 http://192.168.1.100:8000",
+                    text = "模拟器默认：${CampusApi.DEFAULT_BASE_URL}\n真机请填写电脑的局域网地址，例如 http://192.168.1.100:8000" +
+                        if (account != null) "\n修改服务器地址会退出当前登录。" else "",
                     fontSize = 11.sp,
                     lineHeight = 16.sp,
                     color = CampusMuted,
@@ -130,6 +141,34 @@ fun ServerSettingsDialog(
                                 lineHeight = 16.sp,
                                 color = CampusMuted,
                             )
+                        }
+                    }
+                }
+                if (account != null) {
+                    Spacer(Modifier.height(14.dp))
+                    HorizontalDivider(color = CampusOutline)
+                    Spacer(Modifier.height(10.dp))
+                    Text(
+                        text = "当前账号",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = CampusMuted,
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = account.displayName,
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = CampusText,
+                    )
+                    Text(
+                        text = "@${account.username}",
+                        fontSize = 12.sp,
+                        color = CampusMuted,
+                    )
+                    if (onLogout != null) {
+                        TextButton(onClick = onLogout) {
+                            Text("退出登录", color = CampusRed, fontWeight = FontWeight.SemiBold)
                         }
                     }
                 }

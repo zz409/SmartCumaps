@@ -42,7 +42,7 @@ import com.example.smartcumaps.ui.theme.CampusText
 internal fun SheetHeader(
     title: String,
     subtitle: String,
-    onDismiss: () -> Unit,
+    onDismiss: (() -> Unit)? = null,
     onRefresh: (() -> Unit)? = null,
 ) {
     Row(
@@ -61,8 +61,10 @@ internal fun SheetHeader(
                 Icon(Icons.Rounded.Refresh, contentDescription = "刷新", tint = CampusMuted)
             }
         }
-        IconButton(onClick = onDismiss) {
-            Icon(Icons.Rounded.Close, contentDescription = "关闭", tint = CampusMuted)
+        if (onDismiss != null) {
+            IconButton(onClick = onDismiss) {
+                Icon(Icons.Rounded.Close, contentDescription = "关闭", tint = CampusMuted)
+            }
         }
     }
 }

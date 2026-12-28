@@ -71,6 +71,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.smartcumaps.data.HealthInfo
+import com.example.smartcumaps.data.AccountUser
 import com.example.smartcumaps.data.ServiceItem
 import com.example.smartcumaps.ui.theme.CampusBlue
 import com.example.smartcumaps.ui.theme.CampusGreen
@@ -88,6 +89,7 @@ fun ServiceScreen(
     servicesError: String?,
     health: HealthInfo?,
     healthError: String?,
+    user: AccountUser,
     onOpenService: (String) -> Unit,
     onOpenAgent: () -> Unit,
     onOpenSettings: () -> Unit,
@@ -124,6 +126,7 @@ fun ServiceScreen(
                 onQueryChange = { query = it },
                 onOpenService = onOpenService,
                 onOpenAgent = onOpenAgent,
+                displayName = user.displayName,
             )
             Surface(
                 modifier = Modifier
@@ -325,6 +328,7 @@ private fun HeroSection(
     onQueryChange: (String) -> Unit,
     onOpenService: (String) -> Unit,
     onOpenAgent: () -> Unit,
+    displayName: String,
 ) {
     Box(
         modifier = Modifier
@@ -340,10 +344,12 @@ private fun HeroSection(
     ) {
         Column {
             Text(
-                text = "同学，今天要用点什么服务？",
+                text = "${displayName.take(14)}，今天要用点什么服务？",
                 color = Color.White,
                 fontSize = 17.sp,
                 fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
             Spacer(Modifier.height(3.dp))
             Text(

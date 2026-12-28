@@ -10,6 +10,7 @@ from typing import Any
 
 from .db import DataStore
 from .errors import BookingError
+from .identity import current_username
 from .library import LOAN_DAYS, RENEW_DAYS, normalize_book_text
 from .repair import public_repair_options, validate_repair_request
 from .roommatch import match_rooms_in_text
@@ -865,7 +866,7 @@ class Toolbox:
             loan_id = None
         if loan_id is not None:
             loan = self.db.get_loan(loan_id)
-            if loan is None:
+            if loan is None or loan.get("user") != (current_username() or "me"):
                 raise BookingError("借阅记录不存在", 404)
             if loan["status"] != "borrowed":
                 raise BookingError("这本书已经归还", 409)
@@ -1137,7 +1138,11 @@ class Toolbox:
         except (TypeError, ValueError) as exc:
             raise BookingError("预约编号无效") from exc
         booking = self.db.get_booking(booking_id)
-        if booking is None or booking["status"] != "active":
+        if (
+            booking is None
+            or booking["status"] != "active"
+            or booking.get("requester") != (current_username() or "me")
+        ):
             raise BookingError("预约不存在或已取消", 404)
         payload = {
             "booking_id": booking["id"],
@@ -1193,7 +1198,11 @@ class Toolbox:
         bookings = []
         for booking_id in ids:
             booking = self.db.get_booking(booking_id)
-            if booking is None or booking["status"] != "active":
+            if (
+                booking is None
+                or booking["status"] != "active"
+                or booking.get("requester") != (current_username() or "me")
+            ):
                 raise BookingError(f"预约 #{booking_id} 不存在或已取消", 404)
             bookings.append(booking)
         payload = {

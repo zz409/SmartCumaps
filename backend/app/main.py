@@ -4,17 +4,24 @@ from __future__ import annotations
 
 import logging
 from contextlib import asynccontextmanager
+from pathlib import Path
 from typing import Any, AsyncIterator
 
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+from fastapi.staticfiles import StaticFiles
 
+from .admin_routes import create_admin_router
 from .agent import AgentService
+from .auth_routes import create_auth_router
 from .catalog import SERVICES
 from .config import Settings
 from .db import DataStore
 from .errors import BookingError
+from .identity import current_username
+from .mail_routes import create_mail_router
+from .messages_routes import create_messages_router
 from .models import (
     BookBorrowRequest,
     BookingCreate,
@@ -23,6 +30,7 @@ from .models import (
     RepairCreate,
 )
 from .repair import public_repair_options
+from .services_routes import create_services_router
 from .timeutil import today_sh
 from .toolbox import Toolbox
 
@@ -32,6 +40,8 @@ settings = Settings.from_env()
 db = DataStore(settings.database_path)
 toolbox = Toolbox(db)
 agent = AgentService(db, settings, toolbox)
+ADMIN_DIR = Path(__file__).resolve().parent.parent / "admin"
+WEB_DIR = Path(__file__).resolve().parent.parent / "web"
 
 
 @asynccontextmanager
@@ -44,7 +54,7 @@ app = FastAPI(
     title="Smart Cumaps Campus Agent API",
     description=(
         "Campus services backend for the Smart Cumaps Android app. "
-        "Classroom booking, bookings, timetable and an Ollama-powered agent."
+        "Account login, classroom booking, repairs, library and an Ollama-powered agent."
     ),
     version="1.0.0",
     lifespan=lifespan,
@@ -58,6 +68,13 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+app.include_router(create_admin_router(db))
+auth_router, require_user = create_auth_router(db)
+app.include_router(auth_router)
+app.include_router(create_services_router(db, require_user))
+app.include_router(create_messages_router(db, require_user))
+app.include_router(create_mail_router(db, require_user))
+
 
 @app.exception_handler(BookingError)
 async def booking_error_handler(_request: Request, exc: BookingError) -> JSONResponse:
@@ -70,6 +87,9 @@ def root() -> dict[str, Any]:
         "name": "Smart Cumaps Campus Agent API",
         "docs": "/docs",
         "health": "/api/health",
+        "admin": "/admin/",
+        "web": "/web/",
+        "auth": "/api/auth/login",
     }
 
 
@@ -94,12 +114,12 @@ def classroom_availability(date: str | None = None) -> dict[str, Any]:
     return db.get_availability(day)
 
 
-@app.get("/api/bookings")
+@app.get("/api/bookings", dependencies=[Depends(require_user)])
 def bookings() -> dict[str, Any]:
     return {"bookings": db.list_bookings()}
 
 
-@app.post("/api/bookings", status_code=201)
+@app.post("/api/bookings", status_code=201, dependencies=[Depends(require_user)])
 def create_booking(payload: BookingCreate) -> dict[str, Any]:
     booking = db.create_booking(
         payload.classroomId,
@@ -111,7 +131,7 @@ def create_booking(payload: BookingCreate) -> dict[str, Any]:
     return {"booking": booking}
 
 
-@app.delete("/api/bookings/{booking_id}")
+@app.delete("/api/bookings/{booking_id}", dependencies=[Depends(require_user)])
 def delete_booking(booking_id: int) -> dict[str, Any]:
     return {"booking": db.cancel_booking(booking_id)}
 
@@ -121,22 +141,22 @@ def library_books(q: str | None = None) -> dict[str, Any]:
     return {"books": db.list_books(q or "")}
 
 
-@app.get("/api/library/loans")
+@app.get("/api/library/loans", dependencies=[Depends(require_user)])
 def library_loans() -> dict[str, Any]:
     return {"loans": db.list_loans()}
 
 
-@app.post("/api/library/loans", status_code=201)
+@app.post("/api/library/loans", status_code=201, dependencies=[Depends(require_user)])
 def library_borrow(payload: BookBorrowRequest) -> dict[str, Any]:
     return {"loan": db.borrow_book(payload.bookId)}
 
 
-@app.post("/api/library/loans/{loan_id}/return")
+@app.post("/api/library/loans/{loan_id}/return", dependencies=[Depends(require_user)])
 def library_return(loan_id: int) -> dict[str, Any]:
     return {"loan": db.return_loan(loan_id)}
 
 
-@app.post("/api/library/loans/{loan_id}/renew")
+@app.post("/api/library/loans/{loan_id}/renew", dependencies=[Depends(require_user)])
 def library_renew(loan_id: int) -> dict[str, Any]:
     return {"loan": db.renew_loan(loan_id)}
 
@@ -146,12 +166,12 @@ def repair_options() -> dict[str, Any]:
     return {"options": public_repair_options()}
 
 
-@app.get("/api/repairs")
+@app.get("/api/repairs", dependencies=[Depends(require_user)])
 def repairs() -> dict[str, Any]:
     return {"repairs": db.list_repairs()}
 
 
-@app.post("/api/repairs", status_code=201)
+@app.post("/api/repairs", status_code=201, dependencies=[Depends(require_user)])
 def create_repair(payload: RepairCreate) -> dict[str, Any]:
     repair = db.create_repair(payload.optionId, payload.location, payload.description)
     return {"repair": repair}
@@ -224,8 +244,19 @@ def _confirm_link(response: dict[str, Any]) -> dict[str, str] | None:
     return None
 
 
-@app.post("/api/agent/chat")
+def _assert_session_access(session_id: str | None) -> None:
+    """Reject attempts to reuse another account's conversation by session id."""
+    sid = (session_id or "").strip()
+    if not sid:
+        return
+    owner = db.get_session_owner(sid)
+    if owner is not None and owner != current_username():
+        raise HTTPException(status_code=404, detail="会话不存在或已失效")
+
+
+@app.post("/api/agent/chat", dependencies=[Depends(require_user)])
 async def agent_chat(payload: ChatRequest) -> dict[str, Any]:
+    _assert_session_access(payload.sessionId)
     try:
         response = await agent.chat(payload.sessionId, payload.message)
     except ValueError as exc:
@@ -234,8 +265,13 @@ async def agent_chat(payload: ChatRequest) -> dict[str, Any]:
     return response
 
 
-@app.post("/api/agent/confirm")
+@app.post("/api/agent/confirm", dependencies=[Depends(require_user)])
 async def agent_confirm(payload: ConfirmRequest) -> dict[str, Any]:
+    _assert_session_access(payload.sessionId)
     response = await agent.confirm_action(payload.sessionId, payload.actionId, payload.approved)
     response["link"] = _confirm_link(response)
     return response
+
+
+app.mount("/admin", StaticFiles(directory=str(ADMIN_DIR), html=True), name="admin")
+app.mount("/web", StaticFiles(directory=str(WEB_DIR), html=True), name="user-web")

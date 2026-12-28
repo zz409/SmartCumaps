@@ -9,6 +9,7 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.IOException
+import java.net.URLEncoder
 import java.util.concurrent.TimeUnit
 
 class ApiException(message: String, val code: Int = 0) : IOException(message)
@@ -26,7 +27,11 @@ fun friendlyError(error: Throwable, baseUrl: String? = null): String {
 }
 
 /** Small OkHttp + org.json client for the FastAPI backend. */
-class CampusApi(rawBaseUrl: String) {
+class CampusApi(
+    rawBaseUrl: String,
+    private val authToken: String? = null,
+    private val onUnauthorized: (() -> Unit)? = null,
+) {
     val baseUrl: String = normalize(rawBaseUrl)
 
     private val client = OkHttpClient.Builder()
@@ -36,6 +41,155 @@ class CampusApi(rawBaseUrl: String) {
         .build()
 
     private val jsonMediaType = "application/json; charset=utf-8".toMediaType()
+
+    suspend fun register(username: String, displayName: String, password: String): AuthSession =
+        withContext(Dispatchers.IO) {
+            val body = JSONObject()
+                .put("username", username)
+                .put("displayName", displayName)
+                .put("password", password)
+            parseAuthSession(postObject("/api/auth/register", body))
+        }
+
+    suspend fun login(username: String, password: String): AuthSession =
+        withContext(Dispatchers.IO) {
+            val body = JSONObject().put("username", username).put("password", password)
+            parseAuthSession(postObject("/api/auth/login", body))
+        }
+
+    suspend fun me(): AccountUser = withContext(Dispatchers.IO) {
+        parseAccountUser(getObject("/api/auth/me").getJSONObject("user"))
+    }
+
+    suspend fun logout(): Unit = withContext(Dispatchers.IO) {
+        postObject("/api/auth/logout", JSONObject())
+        Unit
+    }
+
+    suspend fun searchUsers(query: String): List<AccountUser> = withContext(Dispatchers.IO) {
+        val encoded = URLEncoder.encode(query, "UTF-8")
+        parseUsers(getObject("/api/users/search?q=$encoded"))
+    }
+
+    suspend fun conversations(): ConversationList = withContext(Dispatchers.IO) {
+        parseConversationList(getObject("/api/messages/conversations"))
+    }
+
+    suspend fun messageThread(username: String): MessageThread = withContext(Dispatchers.IO) {
+        parseMessageThread(getObject("/api/messages/with/$username"))
+    }
+
+    suspend fun sendMessage(username: String, content: String): DirectMessage =
+        withContext(Dispatchers.IO) {
+            val body = JSONObject().put("content", content)
+            parseDirectMessage(
+                postObject("/api/messages/with/$username", body).getJSONObject("message"),
+            )
+        }
+
+    suspend fun markConversationRead(username: String): Int = withContext(Dispatchers.IO) {
+        postObject("/api/messages/with/$username/read", JSONObject()).optInt("marked")
+    }
+
+    suspend fun unreadMessageCount(): Int = withContext(Dispatchers.IO) {
+        getObject("/api/messages/unread-count").optInt("unread")
+    }
+
+    suspend fun mailbox(): MailboxOverview = withContext(Dispatchers.IO) {
+        parseMailbox(getObject("/api/mail"))
+    }
+
+    suspend fun getMail(id: Int): MailItem = withContext(Dispatchers.IO) {
+        parseMailItem(getObject("/api/mail/$id").getJSONObject("email"))
+    }
+
+    suspend fun sendMail(to: String, subject: String, body: String): MailItem =
+        withContext(Dispatchers.IO) {
+            val payload = JSONObject()
+                .put("to", to)
+                .put("subject", subject)
+                .put("body", body)
+            parseMailItem(postObject("/api/mail", payload).getJSONObject("email"))
+        }
+
+    suspend fun deleteMail(id: Int): Unit = withContext(Dispatchers.IO) {
+        postObject("/api/mail/$id/delete", JSONObject())
+        Unit
+    }
+
+    suspend fun lostFoundItems(): List<LostFoundItem> = withContext(Dispatchers.IO) {
+        parseLostFoundItems(getObject("/api/lost-found"))
+    }
+
+    suspend fun createLostFound(
+        kind: String,
+        title: String,
+        category: String,
+        location: String,
+        eventDate: String,
+        description: String,
+        contact: String,
+    ): LostFoundItem = withContext(Dispatchers.IO) {
+        val body = JSONObject()
+            .put("kind", kind)
+            .put("title", title)
+            .put("category", category)
+            .put("location", location)
+            .put("eventDate", eventDate)
+            .put("description", description)
+            .put("contact", contact)
+        parseLostFoundItem(postObject("/api/lost-found", body).getJSONObject("item"))
+    }
+
+    suspend fun closeLostFound(id: Int): LostFoundItem = withContext(Dispatchers.IO) {
+        parseLostFoundItem(
+            postObject("/api/lost-found/$id/close", JSONObject()).getJSONObject("item"),
+        )
+    }
+
+    suspend fun campusCard(): CampusCardOverview = withContext(Dispatchers.IO) {
+        parseCampusCardOverview(getObject("/api/campus-card"))
+    }
+
+    suspend fun topUpCampusCard(amount: Int): CampusCardOverview = withContext(Dispatchers.IO) {
+        parseCampusCardOverview(
+            postObject("/api/campus-card/topup", JSONObject().put("amount", amount)),
+        )
+    }
+
+    suspend fun shuttleRoutes(): ShuttleOverview = withContext(Dispatchers.IO) {
+        parseShuttleOverview(getObject("/api/shuttle/routes"))
+    }
+
+    suspend fun seatAvailability(date: String): SeatAvailability = withContext(Dispatchers.IO) {
+        parseSeatAvailability(getObject("/api/library/seats/availability?date=$date"))
+    }
+
+    suspend fun seatReservations(): List<SeatReservation> = withContext(Dispatchers.IO) {
+        parseSeatReservations(getObject("/api/library/seats/reservations"))
+    }
+
+    suspend fun reserveSeat(
+        seatId: Int,
+        date: String,
+        startTime: String,
+        endTime: String,
+    ): SeatReservation = withContext(Dispatchers.IO) {
+        val body = JSONObject()
+            .put("seatId", seatId)
+            .put("date", date)
+            .put("startTime", startTime)
+            .put("endTime", endTime)
+        parseSeatReservation(
+            postObject("/api/library/seats/reservations", body).getJSONObject("reservation"),
+        )
+    }
+
+    suspend fun cancelSeatReservation(id: Int): SeatReservation = withContext(Dispatchers.IO) {
+        parseSeatReservation(
+            deleteObject("/api/library/seats/reservations/$id").getJSONObject("reservation"),
+        )
+    }
 
     suspend fun health(): HealthInfo = withContext(Dispatchers.IO) {
         parseHealth(getObject("/api/health"))
@@ -138,21 +292,28 @@ class CampusApi(rawBaseUrl: String) {
             parseConfirmResponse(postObject("/api/agent/confirm", body))
         }
 
+    private fun requestBuilder(path: String): Request.Builder {
+        val builder = Request.Builder().url(baseUrl + path).header("Accept", "application/json")
+        if (!authToken.isNullOrBlank()) {
+            builder.header("Authorization", "Bearer $authToken")
+        }
+        return builder
+    }
+
     private fun getObject(path: String): JSONObject {
-        val request = Request.Builder().url(baseUrl + path).get().build()
+        val request = requestBuilder(path).get().build()
         return execute(request)
     }
 
     private fun postObject(path: String, body: JSONObject): JSONObject {
-        val request = Request.Builder()
-            .url(baseUrl + path)
+        val request = requestBuilder(path)
             .post(body.toString().toRequestBody(jsonMediaType))
             .build()
         return execute(request)
     }
 
     private fun deleteObject(path: String): JSONObject {
-        val request = Request.Builder().url(baseUrl + path).delete().build()
+        val request = requestBuilder(path).delete().build()
         return execute(request)
     }
 
@@ -160,6 +321,11 @@ class CampusApi(rawBaseUrl: String) {
         client.newCall(request).execute().use { response ->
             val text = response.body?.string().orEmpty()
             if (!response.isSuccessful) {
+                if (response.code == 401 &&
+                    !request.url.encodedPath.startsWith("/api/auth/")
+                ) {
+                    onUnauthorized?.invoke()
+                }
                 throw ApiException(parseError(text, response.code), response.code)
             }
             return try {

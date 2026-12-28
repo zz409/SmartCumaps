@@ -172,6 +172,159 @@ data class HealthInfo(
     val warning: String?,
 )
 
+data class AccountUser(
+    val id: Int,
+    val username: String,
+    val displayName: String,
+    val createdAt: String = "",
+)
+
+data class AuthSession(
+    val token: String,
+    val expiresAt: String,
+    val user: AccountUser,
+)
+
+data class DirectMessage(
+    val id: Int,
+    val sender: String,
+    val recipient: String,
+    val content: String,
+    val createdAt: String,
+    val readAt: String?,
+    val mine: Boolean,
+)
+
+data class ConversationSummary(
+    val peer: AccountUser,
+    val lastMessage: DirectMessage,
+    val unreadCount: Int,
+)
+
+data class ConversationList(
+    val conversations: List<ConversationSummary>,
+    val unreadTotal: Int,
+)
+
+data class MessageThread(
+    val peer: AccountUser,
+    val messages: List<DirectMessage>,
+)
+
+data class MailItem(
+    val id: Int,
+    val sender: AccountUser,
+    val recipient: AccountUser,
+    val subject: String,
+    val body: String,
+    val createdAt: String,
+    val readAt: String?,
+    val isRead: Boolean,
+    val sentByMe: Boolean,
+)
+
+data class MailboxOverview(
+    val inbox: List<MailItem>,
+    val sent: List<MailItem>,
+    val unread: Int,
+)
+
+data class LostFoundItem(
+    val id: Int,
+    val kind: String,
+    val kindLabel: String,
+    val title: String,
+    val category: String,
+    val location: String,
+    val eventDate: String,
+    val description: String,
+    val contact: String,
+    val poster: String,
+    val posterName: String,
+    val status: String,
+    val statusLabel: String,
+    val mine: Boolean,
+)
+
+data class CampusCard(
+    val cardNo: String,
+    val balance: Double,
+    val balanceCents: Int,
+    val holder: String,
+    val username: String,
+    val status: String,
+    val createdAt: String,
+)
+
+data class CampusCardTransaction(
+    val id: Int,
+    val title: String,
+    val amount: Double,
+    val amountCents: Int,
+    val createdAt: String,
+)
+
+data class CampusCardOverview(
+    val card: CampusCard,
+    val transactions: List<CampusCardTransaction>,
+)
+
+data class ShuttleRoute(
+    val id: String,
+    val name: String,
+    val stops: List<String>,
+    val durationMinutes: Int,
+    val outboundTimes: List<String>,
+    val inboundTimes: List<String>,
+    val scheduleLabel: String,
+)
+
+data class ShuttleOverview(
+    val now: String,
+    val date: String,
+    val weekday: String,
+    val isWeekend: Boolean,
+    val routes: List<ShuttleRoute>,
+)
+
+data class SeatOption(
+    val id: Int,
+    val seatNo: String,
+    val features: List<String>,
+    val slots: List<RoomSlot>,
+)
+
+data class SeatArea(
+    val id: Int,
+    val name: String,
+    val floor: Int,
+    val description: String,
+    val seats: List<SeatOption>,
+)
+
+data class SeatAvailability(
+    val date: String,
+    val weekday: String,
+    val slots: List<TimeSlot>,
+    val areas: List<SeatArea>,
+)
+
+data class SeatReservation(
+    val id: Int,
+    val seatId: Int,
+    val seatNo: String,
+    val areaId: Int,
+    val areaName: String,
+    val floor: Int,
+    val date: String,
+    val weekday: String,
+    val startTime: String,
+    val endTime: String,
+    val status: String,
+    val statusLabel: String,
+    val createdAt: String,
+)
+
 data class ChatMessage(
     val id: Long,
     val role: String,
@@ -194,16 +347,17 @@ val defaultServices: List<ServiceItem> = listOf(
     ServiceItem("timetable", "我的课表", "本周课程安排", "calendar_month", true),
     ServiceItem("student_affairs", "学工系统", "奖助评优", "school", false),
     ServiceItem("academic_affairs", "教务系统", "教务服务", "account_balance", false),
-    ServiceItem("campus_mail", "校园邮箱", "师生邮箱", "mail", false),
+    ServiceItem("campus_mail", "校园邮箱", "站内邮箱，给同学写信", "mail", true),
     ServiceItem("utilities", "水电费充值", "宿舍水电", "bolt", false),
-    ServiceItem("network_repair", "网络故障报修", "校园网报修", "wifi", false),
+    ServiceItem("network_repair", "网络故障报修", "校园网报修", "wifi", true),
     ServiceItem("activities", "活动管理", "第二课堂", "campaign", false),
     ServiceItem("dormitory", "公寓管理", "住宿服务", "apartment", false),
     ServiceItem("library", "图书借阅", "借书、还书、续借", "menu_book", true),
-    ServiceItem("lost_found", "失物招领", "寻物启事", "inventory_2", false),
-    ServiceItem("campus_card", "一卡通", "校园卡服务", "wallet", false),
-    ServiceItem("shuttle", "校车查询", "校车时刻", "directions_bus", false),
-    ServiceItem("library_seat", "图书馆座位", "座位预约", "event_seat", false),
+    ServiceItem("lost_found", "失物招领", "寻物启事与招领信息", "inventory_2", true),
+    ServiceItem("campus_card", "一卡通", "余额查询与模拟充值", "wallet", true),
+    ServiceItem("shuttle", "校车查询", "两校区班车时刻", "directions_bus", true),
+    ServiceItem("library_seat", "图书馆座位", "自习座位预约", "event_seat", true),
+    ServiceItem("messages", "私信", "和同学一对一聊天", "mail", true),
     ServiceItem("repair", "后勤报修", "设施报修，提交后生成记录", "build", true),
 )
 
@@ -282,6 +436,181 @@ fun parseHealth(root: JSONObject): HealthInfo {
         warning = root.nullableString("warning"),
     )
 }
+
+fun parseAccountUser(obj: JSONObject): AccountUser = AccountUser(
+    id = obj.optInt("id"),
+    username = obj.optString("username"),
+    displayName = obj.optString("displayName").ifBlank { obj.optString("username") },
+    createdAt = obj.optString("createdAt"),
+)
+
+fun parseAuthSession(root: JSONObject): AuthSession = AuthSession(
+    token = root.optString("token"),
+    expiresAt = root.optString("expiresAt"),
+    user = parseAccountUser(root.getJSONObject("user")),
+)
+
+fun parseDirectMessage(obj: JSONObject): DirectMessage = DirectMessage(
+    id = obj.optInt("id"),
+    sender = obj.optString("sender"),
+    recipient = obj.optString("recipient"),
+    content = obj.optString("content"),
+    createdAt = obj.optString("createdAt"),
+    readAt = obj.nullableString("readAt"),
+    mine = obj.optBoolean("mine", false),
+)
+
+fun parseConversationList(root: JSONObject): ConversationList = ConversationList(
+    conversations = (root.optJSONArray("conversations")?.objects() ?: emptyList()).map { item ->
+        val peer = item.optJSONObject("peer") ?: JSONObject()
+        val last = item.optJSONObject("lastMessage") ?: JSONObject()
+        ConversationSummary(
+            peer = parseAccountUser(peer),
+            lastMessage = parseDirectMessage(last),
+            unreadCount = item.optInt("unreadCount"),
+        )
+    },
+    unreadTotal = root.optInt("unreadTotal"),
+)
+
+fun parseMessageThread(root: JSONObject): MessageThread = MessageThread(
+    peer = parseAccountUser(root.optJSONObject("peer") ?: JSONObject()),
+    messages = (root.optJSONArray("messages")?.objects() ?: emptyList()).map(::parseDirectMessage),
+)
+
+fun parseUsers(root: JSONObject): List<AccountUser> =
+    (root.optJSONArray("users")?.objects() ?: emptyList()).map(::parseAccountUser)
+
+fun parseMailItem(obj: JSONObject): MailItem = MailItem(
+    id = obj.optInt("id"),
+    sender = parseAccountUser(obj.optJSONObject("sender") ?: JSONObject()),
+    recipient = parseAccountUser(obj.optJSONObject("recipient") ?: JSONObject()),
+    subject = obj.optString("subject"),
+    body = obj.optString("body"),
+    createdAt = obj.optString("createdAt"),
+    readAt = obj.nullableString("readAt"),
+    isRead = obj.optBoolean("isRead", false),
+    sentByMe = obj.optBoolean("sentByMe", false),
+)
+
+fun parseMailbox(root: JSONObject): MailboxOverview = MailboxOverview(
+    inbox = (root.optJSONArray("inbox")?.objects() ?: emptyList()).map(::parseMailItem),
+    sent = (root.optJSONArray("sent")?.objects() ?: emptyList()).map(::parseMailItem),
+    unread = root.optInt("unread"),
+)
+
+fun parseLostFoundItem(obj: JSONObject): LostFoundItem = LostFoundItem(
+    id = obj.optInt("id"),
+    kind = obj.optString("kind"),
+    kindLabel = obj.optString("kindLabel"),
+    title = obj.optString("title"),
+    category = obj.optString("category"),
+    location = obj.optString("location"),
+    eventDate = obj.optString("eventDate"),
+    description = obj.optString("description"),
+    contact = obj.optString("contact"),
+    poster = obj.optString("poster"),
+    posterName = obj.optString("posterName"),
+    status = obj.optString("status", "open"),
+    statusLabel = obj.optString("statusLabel"),
+    mine = obj.optBoolean("mine", false),
+)
+
+fun parseLostFoundItems(root: JSONObject): List<LostFoundItem> =
+    (root.optJSONArray("items")?.objects() ?: emptyList()).map(::parseLostFoundItem)
+
+fun parseCampusCardTransaction(obj: JSONObject): CampusCardTransaction =
+    CampusCardTransaction(
+        id = obj.optInt("id"),
+        title = obj.optString("title"),
+        amount = obj.optDouble("amount", 0.0),
+        amountCents = obj.optInt("amountCents"),
+        createdAt = obj.optString("createdAt"),
+    )
+
+fun parseCampusCardOverview(root: JSONObject): CampusCardOverview {
+    val card = root.getJSONObject("card")
+    return CampusCardOverview(
+        card = CampusCard(
+            cardNo = card.optString("cardNo"),
+            balance = card.optDouble("balance", 0.0),
+            balanceCents = card.optInt("balanceCents"),
+            holder = card.optString("holder"),
+            username = card.optString("username"),
+            status = card.optString("status", "active"),
+            createdAt = card.optString("createdAt"),
+        ),
+        transactions = (root.optJSONArray("transactions")?.objects() ?: emptyList())
+            .map(::parseCampusCardTransaction),
+    )
+}
+
+fun parseShuttleOverview(root: JSONObject): ShuttleOverview = ShuttleOverview(
+    now = root.optString("now"),
+    date = root.optString("date"),
+    weekday = root.optString("weekday"),
+    isWeekend = root.optBoolean("isWeekend", false),
+    routes = (root.optJSONArray("routes")?.objects() ?: emptyList()).map { route ->
+        ShuttleRoute(
+            id = route.optString("id"),
+            name = route.optString("name"),
+            stops = route.stringList("stops"),
+            durationMinutes = route.optInt("durationMinutes"),
+            outboundTimes = route.stringList("outboundTimes"),
+            inboundTimes = route.stringList("inboundTimes"),
+            scheduleLabel = route.optString("scheduleLabel"),
+        )
+    },
+)
+
+fun parseSeatAvailability(root: JSONObject): SeatAvailability = SeatAvailability(
+    date = root.optString("date"),
+    weekday = root.optString("weekday"),
+    slots = (root.optJSONArray("slots")?.objects() ?: emptyList()).map {
+        TimeSlot(start = it.optString("start"), end = it.optString("end"))
+    },
+    areas = (root.optJSONArray("areas")?.objects() ?: emptyList()).map { area ->
+        SeatArea(
+            id = area.optInt("id"),
+            name = area.optString("name"),
+            floor = area.optInt("floor"),
+            description = area.optString("description"),
+            seats = (area.optJSONArray("seats")?.objects() ?: emptyList()).map { seat ->
+                SeatOption(
+                    id = seat.optInt("id"),
+                    seatNo = seat.optString("seatNo"),
+                    features = seat.stringList("features"),
+                    slots = (seat.optJSONArray("slots")?.objects() ?: emptyList()).map { slot ->
+                        RoomSlot(
+                            start = slot.optString("start"),
+                            end = slot.optString("end"),
+                            available = slot.optBoolean("available", false),
+                        )
+                    },
+                )
+            },
+        )
+    },
+)
+
+fun parseSeatReservation(obj: JSONObject): SeatReservation = SeatReservation(
+    id = obj.optInt("id"),
+    seatId = obj.optInt("seatId"),
+    seatNo = obj.optString("seatNo"),
+    areaId = obj.optInt("areaId"),
+    areaName = obj.optString("areaName"),
+    floor = obj.optInt("floor"),
+    date = obj.optString("date"),
+    weekday = obj.optString("weekday"),
+    startTime = obj.optString("startTime"),
+    endTime = obj.optString("endTime"),
+    status = obj.optString("status"),
+    statusLabel = obj.optString("statusLabel"),
+    createdAt = obj.optString("createdAt"),
+)
+
+fun parseSeatReservations(root: JSONObject): List<SeatReservation> =
+    (root.optJSONArray("reservations")?.objects() ?: emptyList()).map(::parseSeatReservation)
 
 fun parseServices(root: JSONObject): List<ServiceItem> {
     val services = root.optJSONArray("services") ?: return emptyList()

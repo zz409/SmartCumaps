@@ -73,6 +73,8 @@ fun RepairSheet(
     api: CampusApi,
     baseUrl: String,
     initialTab: Int = 0,
+    preferredOptionId: String? = null,
+    sheetTitle: String = "后勤报修",
     onDismiss: () -> Unit,
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -102,6 +104,11 @@ fun RepairSheet(
             options = api.repairOptions()
             if (selectedOptionId != null && options.none { it.id == selectedOptionId }) {
                 selectedOptionId = null
+            }
+            if (selectedOptionId == null && preferredOptionId != null &&
+                options.any { it.id == preferredOptionId }
+            ) {
+                selectedOptionId = preferredOptionId
             }
         } catch (throwable: Throwable) {
             optionsError = friendlyError(throwable, baseUrl)
@@ -177,8 +184,12 @@ fun RepairSheet(
                 .navigationBarsPadding(),
         ) {
             SheetHeader(
-                title = "后勤报修",
-                subtitle = "选择常见报修项目并提交，提交后会生成记录",
+                title = sheetTitle,
+                subtitle = if (preferredOptionId == "network") {
+                    "校园网问题会提交到后勤报修记录，可随时查看处理进度"
+                } else {
+                    "选择常见报修项目并提交，提交后会生成记录"
+                },
                 onDismiss = onDismiss,
                 onRefresh = { refreshKey++ },
             )

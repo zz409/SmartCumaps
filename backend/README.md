@@ -17,6 +17,7 @@ python run.py
 
 - 默认监听 `0.0.0.0:8000`。
 - Swagger：<http://127.0.0.1:8000/docs>。
+- 管理端网页：<http://127.0.0.1:8000/admin/>（静态文件在 `backend/admin/`，由 FastAPI 直接托管）。
 - 直接使用 uvicorn 也可以：`.\.venv\Scripts\python.exe -m uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload`。
 - 第一次请求会读取 `.env`（如果 `python-dotenv` 已安装；否则使用内置的简单解析）。
 
@@ -26,11 +27,20 @@ python run.py
 
 ```text
 backend/
+├─ admin/           管理端网页静态资源（index.html / styles.css / app.js / favicon.svg）
+├─ web/             学生网页版静态资源（index.html / styles.css / app.js）
 ├─ app/
 │  ├─ main.py       FastAPI 应用与 REST 路由
+│  ├─ admin_routes.py 管理端 API（/api/admin/*）
+│  ├─ auth_routes.py 注册/登录/me/退出与 require_user 依赖
+│  ├─ identity.py   PBKDF2 密码哈希、令牌哈希、请求用户上下文
+│  ├─ services_routes.py 失物招领/校园卡/校车/图书馆座位接口
+│  ├─ shuttle.py    校车线路与工作日/周末时刻数据
+│  ├─ messages_routes.py 一对一私信接口与用户搜索
+│  ├─ mail_routes.py 站内校园邮箱接口
 │  ├─ agent.py      Ollama 工具调用循环、规则模式、确认执行
 │  ├─ toolbox.py    工具 JSON Schema 与执行业务
-│  ├─ db.py         SQLite 建表、种子、查询、预约冲突、actions、repairs、books、loans
+│  ├─ db.py         SQLite 建表、种子、查询、预约冲突、账号、校园生活服务数据
 │  ├─ repair.py     报修项目目录与校验
 │  ├─ library.py    馆藏种子、借阅期限和续借规则
 │  ├─ search.py     联网搜索（360 搜索 / Bing RSS）
@@ -47,7 +57,36 @@ backend/
 └─ .env.example
 ```
 
-数据库默认文件为 `backend/data/campus.db`（首次启动自动建表、写入 14 间教室、演示课表、8 个报修项目和 10 本馆藏图书；另有 `repairs`、`books`、`loans` 表）。停止后端后删除该文件即可重置演示数据。
+数据库默认文件为 `backend/data/campus.db`（首次启动自动建表、写入 14 间教室、演示课表、9 个报修项目、10 本馆藏图书、4 条失物招领示例、3 个自习区域共 20 个图书馆座位，并自动补齐 5 个演示账号；另有 `users`、`auth_tokens`、`repairs`、`books`、`loans`、`lost_found_items`、`campus_cards`、`campus_card_transactions`、`seat_areas`、`seats`、`seat_reservations`、`private_messages`、`campus_emails`、`sessions`、`actions` 等表）。旧数据库启动时会自动补建新表，并给 `sessions` 增加 `owner` 列（旧值默认 `me`）。停止后端后删除该文件即可重置演示数据和账号。
+
+## 账号与认证
+
+- 注册/登录返回 `{"token": "...", "expiresAt": "...", "user": {...}}`；后续请求带 `Authorization: Bearer <token>`。
+- 账号为 3–20 位字母、数字或下划线（大小写不敏感，保存为小写），密码 6–64 位；昵称可选，默认使用账号名。
+- 后端启动时自动确保以下演示账号存在；已存在则跳过，不覆盖已有账号或密码：`student_lin` / `campus123`（林晓）、`student_chen` / `campus123`（陈晨）、`student_zhao` / `campus123`（赵雨）、`teacher_wang` / `teacher123`（王老师）、`club_sports` / `club12345`（体育社团）。
+- 密码校验使用 PBKDF2-HMAC-SHA256（16 字节随机盐、160000 次迭代）哈希写入 `users.password_hash`；登录令牌是随机生成的 256 位 token，数据库只保存它的 SHA-256 哈希，有效期 30 天。
+- 为满足本地演示让管理端能看到用户登录密码的需求，注册和演示账号会在 `users.initial_password` 额外保存明文初始密码（旧数据库启动时自动加列）。历史账号如果没有对应的初始密码记录，管理端返回的 `password` 为 `null`，页面显示“未记录”，无法从原密码哈希反推出明文。正式环境必须移除这个字段，改用管理员重置密码并只显示一次的流程。
+- 需要登录的接口：`/api/bookings`、`/api/repairs`、`/api/library/loans`（含归还/续借）、`/api/agent/chat`、`/api/agent/confirm`，以及失物招领、校园卡、校车、图书馆座位、私信、校园邮箱和用户搜索接口。未登录或令牌失效返回 401。
+- `/api/health`、`/api/services`、`/api/classrooms*`、`/api/library/books`、`/api/repair-options`、`/api/timetable*` 是公共/固定演示数据接口，保持可匿名读取。
+- 预约的 `requester`、报修的 `reporter`、借阅的 `user`、`sessions.owner` 都按当前登录账号隔离：列表只返回自己的记录，取消预约/归还/续借都会校验 owner；读取/确认另一个账号的 Agent 会话返回 404。
+- 旧版数据中的 `me` 不属于任何新账号，仍可由管理端查看并标记为“旧版演示”。
+- 管理端 `/api/admin/*` 目前仍没有管理员登录鉴权；管理端页面会显示记录所属账号，但仍只建议在本机或可信网络使用。
+
+认证端点的请求示例：
+
+```http
+POST /api/auth/register
+Content-Type: application/json
+
+{"username":"xiaoming","displayName":"小明","password":"campus-123"}
+```
+
+```http
+GET /api/bookings
+Authorization: Bearer <token>
+```
+
+其他账号端点：`POST /api/auth/login`（`username` + `password`）、`GET /api/auth/me`、`POST /api/auth/logout`（撤销当前 token）。
 
 ## REST API
 
@@ -425,6 +464,98 @@ backend/
 - `actionType` 为 `library_borrow` / `library_return` / `library_renew` 的确认请求会分别执行借书、还书或续借，返回 `loan` 对象；成功后 `link.target` 为 `library_loans`。续借仍遵循每本 1 次、延长 7 天、逾期不可续借的规则。
 - 重复确认/操作已过期返回 `409`；session 与 action 不匹配返回 `404`。
 
+## 校园生活服务 API
+
+以下接口都要求 `Authorization: Bearer <token>`，数据归属于当前登录账号（校车时刻表为公共静态数据）。
+
+| 方法 | 路径 | 作用 |
+| --- | --- | --- |
+| GET | `/api/lost-found` | 失物招领列表（含 `mine` 标记，按未完结优先排序） |
+| POST | `/api/lost-found` | 发布寻物/招领；`kind` 为 `lost` 或 `found`，`eventDate` 不能晚于今天 |
+| POST | `/api/lost-found/{id}/close` | 发布者把自己的信息标记为已完结；非发布者返回 403 |
+| GET | `/api/campus-card` | 当前账号的演示校园卡余额与交易记录；首次访问自动开卡并赠送 100 元演示余额 |
+| POST | `/api/campus-card/topup` | 模拟充值，body `{"amount": 50}`，整数 1–500 元 |
+| GET | `/api/shuttle/routes` | 两条校车线路、停靠站点、预计时长与工作日/周末时刻 |
+| GET | `/api/library/seats/availability?date=YYYY-MM-DD` | 某天各区域、座位与时段是否可预约 |
+| GET | `/api/library/seats/reservations` | 当前账号今天及以后的 active 座位预约 |
+| POST | `/api/library/seats/reservations` | 预约座位，body `{"seatId","date","startTime","endTime"}` |
+| DELETE | `/api/library/seats/reservations/{id}` | 取消自己的座位预约（软取消，`status` 变为 `cancelled`） |
+
+- 图书馆座位有 3 个区域、20 个座位、4 个固定时段：`09:00–11:00`、`13:00–15:00`、`15:00–17:00`、`18:30–20:30`；只允许预约今天起 7 天内且尚未开始的时段。
+- 同一座位同一日期时间重叠的 active 预约返回 409；同一账号同一时段也最多只能预约一个座位。取消或已过期的预约不占用名额。
+- 校园卡使用整数分存储金额（`balanceCents` / `amountCents`），并同时返回两位小数的 `balance` / `amount` 供展示；这是本地模拟数据，不会发起真实支付。
+- 校车时刻由 `app/shuttle.py` 维护，`/api/shuttle/routes` 会根据上海时间的星期自动返回对应的工作日/周末时刻和 `scheduleLabel`。
+- 网络故障报修复用现有 `/api/repairs`，新增 option id `network`（“校园网/网络故障”）；管理端报修状态流转、学生端“报修记录”和账号隔离照常生效。
+
+## 私信 API
+
+私信是一对一的账号消息，所有接口都需要 Bearer token，后端始终以当前登录账号作为 `viewer`/`sender`，不接收客户端传入的发送者。
+
+| 方法 | 路径 | 作用 |
+| --- | --- | --- |
+| GET | `/api/messages/conversations` | 最近会话列表：对方资料、最后一条私信、未读数、`unreadTotal` |
+| GET | `/api/messages/unread-count` | 当前账号的未读私信总数 |
+| GET | `/api/messages/with/{username}` | 当前账号与某位同学的完整会话（按发送顺序） |
+| POST | `/api/messages/with/{username}` | 发送私信，body `{"content": "..."}`，1–500 字 |
+| POST | `/api/messages/with/{username}/read` | 把对方发给当前账号的未读私信标为已读，返回 `{"marked": n}` |
+| GET | `/api/users/search?q=` | 按账号/昵称搜索其他账号（不返回当前账号，最多 20 条） |
+
+- 会话由发送者和接收者唯一确定，消息记录在 `private_messages`；`/api/messages/with/{username}` 只查询 `sender`、`recipient` 恰为当前账号与对方的记录，不能读取第三人的私信。
+- 每条消息返回 `id`、`sender`、`recipient`、`content`、`createdAt`、`readAt` 和以当前账号视角计算的 `mine`；`readAt` 为空表示对方尚未打开该会话。打开会话后客户端调用 `POST .../read`，发送者下一次拉取会看到已读状态。
+- 不能给自己发私信（400）、不能给不存在的账号发消息（404）、空白内容和超过 500 字的请求会被拒绝；用户搜索只返回公开的 id、账号、昵称和创建时间。
+- Android `MessagesSheet` 在聊天页每约 4 秒轮询一次新消息与会话；未读总数在会话列表/刷新时更新。当前没有 WebSocket 或系统级推送，也没有图片/文件、撤回、群聊和拉黑。
+- 管理端没有展示私信内容，保持一对一的私密性。
+
+## 校园邮箱 API
+
+校园邮箱是站内账号之间的一对一邮箱，不连接 SMTP，也不会向真实互联网邮箱发送邮件。所有接口都需要 Bearer token，发送者/收件人由当前登录账号决定。
+
+| 方法 | 路径 | 作用 |
+| --- | --- | --- |
+| GET | `/api/mail` | 当前账号邮箱：`inbox`、`sent`、`unread`；首次打开会给该账号插入一封来自 `mailbot` 的欢迎邮件 |
+| GET | `/api/mail/unread-count` | 当前账号未读邮件数 |
+| POST | `/api/mail` | 发送邮件，body `{"to","subject","body"}`；`to` 可为账号或 `账号@campus.local` |
+| GET | `/api/mail/{id}` | 查看邮件详情；若当前账号是收件人且未读，同时设置 `read_at`，返回 `isRead`/`readAt` |
+| POST | `/api/mail/{id}/delete` | 从当前账号的收件箱或已发送中删除（写入对应的 `recipient_deleted` / `sender_deleted` 标记） |
+
+- 邮件保存在 `campus_emails`；每条邮件包含发件人/收件人的公开账号信息、主题、正文、创建时间、已读时间和以当前账号视角计算的 `sentByMe`。
+- 发件人和收件人都可以读详情并删除自己的副本；其他账号访问详情/删除返回 404。删除一方不影响另一方的文件夹。
+- 收件人地址：不带 `@` 的账号自动补全为 `<账号>@campus.local`；带 `@` 时只接受 `@campus.local` 域。收件人必须是已注册账号。
+- 主题 1–120 字、正文 1–3000 字；`mailbot` 与 `campus_notice` 为系统保留账号名，不能被注册。
+- `GET /api/mail/{id}` 的“打开即已读”行为用于收件人；发件人查看已发送邮件可看到收件人的 `readAt` 状态（“对方已读 / 对方未读”）。
+- Android 邮箱支持收件箱/已发送、未读计数、写邮件（可查找同学）、详情、回复、删除；当前没有附件、草稿箱、抄送/密送、回收站或系统推送。
+
+## 学生网页版
+
+- 启动后端后访问 `/web/`；静态文件由 `main.py` 的 `app.mount("/web", StaticFiles(..., html=True))` 提供，不需要安装或额外构建。页面只引用本地 `styles.css` / `app.js`，不依赖外部 CDN。
+- 浏览器直接调用现有 REST API，登录令牌保存在 `localStorage` 并作为 `Authorization: Bearer <token>` 发送；所有账号隔离、错误处理与 Android 端一致。演示账号按钮只是填入本 README 中的演示账号。
+- 已覆盖工作台（搜索服务、未读徽标）、教室预定/我的预约/我的课表、图书借阅、一卡通、校车、失物招领、图书馆座位、后勤报修/网络报修、消息、校园邮箱、智能助手和“我的”退出登录；桌面端是侧边导航，窄屏自动切换为底部导航，消息/邮箱为双栏布局（手机宽度下为列表/详情切换）。
+- 网页版智能助手直接调用现有 `POST /api/agent/chat` 与 `POST /api/agent/confirm`：支持多轮会话、工具事件标签、可点击来源链接、待确认操作（确认/取消/处理中/成功/失败）和结果跳转；浏览器会话编号保存在前端状态中，刷新页面或点击“新对话”后开始新会话。该页面也不支持修改后端服务器地址。
+- 后端路由与静态文件测试见 `tests/test_api.py::test_user_web_portal_is_served`；另用 headless Edge 对登录、各服务面板和网页版 Agent 做过真实浏览器冒烟验证。
+
+## 管理端 API 与网页
+
+管理端是 `backend/admin/` 下的独立单页应用，页面地址为 `/admin/`。它直接调用 `app/admin_routes.py` 中的管理端 API，数据与 Android 端共用同一个 SQLite 数据库。
+
+| 方法 | 路径 | 作用 |
+| --- | --- | --- |
+| GET | `/api/admin/accounts` | 全部已注册账户：编号、账号、昵称、站内邮箱、注册时间和预约/报修/借阅/私信/邮件数量 |
+| GET | `/api/admin/bookings` | 全部教室预约（包括已取消和历史记录） |
+| POST | `/api/admin/bookings/{id}/cancel` | 管理员取消一条进行中的预约 |
+| GET | `/api/admin/repairs` | 全部报修记录 |
+| PATCH | `/api/admin/repairs/{id}` | 更新报修状态：`submitted` / `in_progress` / `completed` / `cancelled` |
+| GET | `/api/admin/loans` | 全部借阅记录（包括已归还） |
+| POST | `/api/admin/loans/{id}/return` | 管理员代归还，可借复本数恢复 |
+| POST | `/api/admin/loans/{id}/renew` | 管理员代续借；沿用每本 1 次、每次 7 天、逾期不可续借的规则 |
+| GET / POST | `/api/admin/books` | 查看馆藏 / 新增图书 |
+| PUT / DELETE | `/api/admin/books/{id}` | 编辑馆藏信息与复本数 / 删除没有借阅记录的图书 |
+
+- 管理端可以新增/编辑图书、把总复本数调为 0 下架；总复本数不能低于当前在借数量；有借阅历史的图书不能删除。
+- `/api/admin/accounts` 按 id 倒序返回所有 `users` 账户，其中 `password` 为 `initial_password` 记录的初始登录密码（历史账号未记录时为 `null`）；`bookingCount`、`repairCount`、`loanCount`、`messageCount`、`emailCount` 为关联记录总数（包含历史记录）。接口不返回 `password_hash` 或登录令牌；当前页面仅支持只读查看与搜索。管理端没有鉴权，因此明文初始密码只适合本机演示环境。
+- 报修状态标签：`submitted` → 已提交，`in_progress` → 处理中，`completed` → 已完成，`cancelled` → 已取消。Android 端直接读取 `statusLabel`，所以管理端更新后学生端会同步显示。
+- 管理端网页包括五个视图：总览、教室预约、后勤报修、图书借阅（借阅记录 / 馆藏图书两个标签）、账户，支持状态筛选、搜索、确认弹窗、操作提示和手机宽度适配。
+- 管理端没有额外构建步骤，也不依赖外部 CDN。当前没有管理员登录鉴权，默认只适合本机或可信网络使用。
+
 ## Agent 工具
 
 工具在 `app/toolbox.py` 定义 JSON Schema 并执行，`app/agent.py` 负责与 Ollama 的循环。
@@ -491,18 +622,29 @@ cd backend
 ```
 
 - `tests/conftest.py` 使用临时数据库、连接不可达的 Ollama 地址并设置 `CAMPUS_AGENT_FORCE_FALLBACK=1`，因此测试不依赖模型。
-- 覆盖：健康/服务、空闲查询、预约、冲突 409、取消、课表、参数错误、规则模式课表/预定/取消全流程、确认拒绝、重复确认 409、指定教室不一致时的确定性纠正、教室名称多种写法、查询上下文补齐卡片、编号指代、错别字房间名、错误卡片提示清理、只给日期的教室列表查询（不需要时间段）、预约缺少时间时追问、只回复时间段/教室时从最近用户消息合并生成卡片、Agent 增加/查看/删除预约全流程和查看时不误触发再次预定、一次取消多条预约（数字回复与批量确认卡片）、报修项目/提交/记录与“其他”必填描述、报修同义词“保修”与地点简写、文字确认后生成报修卡片、图书馆藏/搜索/借阅/可借复本/续借 1 次/逾期规则/归还与 Agent 借书-续借-还书全流程、当前时间/相对日期/明天课表查询、搜索工具路由与搜索结果解析，以及 Agent 消息的跳转链接。
+- 覆盖：账号注册/登录/me/退出/重复账号/参数校验，未登录 401，不同账号的预约/报修/借阅和 Agent 会话隔离；健康/服务、空闲查询、预约、冲突 409、取消、课表、参数错误、规则模式课表/预定/取消全流程、确认拒绝、重复确认 409、指定教室不一致时的确定性纠正、教室名称多种写法、查询上下文补齐卡片、编号指代、错别字房间名、错误卡片提示清理、只给日期的教室列表查询（不需要时间段）、预约缺少时间时追问、只回复时间段/教室时从最近用户消息合并生成卡片、Agent 增加/查看/删除预约全流程和查看时不误触发再次预定、一次取消多条预约（数字回复与批量确认卡片）、报修项目/提交/记录与“其他”必填描述、报修同义词“保修”与地点简写、文字确认后生成报修卡片、图书馆藏/搜索/借阅/可借复本/续借 1 次/逾期规则/归还与 Agent 借书-续借-还书全流程、当前时间/相对日期/明天课表查询、搜索工具路由与搜索结果解析、管理端 HTML 页面 / 全部预约与取消 / 报修状态流转 / 借阅续借归还 / 图书新增编辑删除与复本约束，以及 Agent 消息的跳转链接。
+
+- 校园生活服务接口覆盖：失物招领示例数据/发布/关闭权限/未来日期校验，校园卡初始余额/模拟充值/金额校验，校车线路与工作日/周末时刻，图书馆座位可用性/预约冲突/同一时段限制/取消释放，网络故障报修分类，以及新接口未登录 401。
+
+- 私信接口覆盖：用户搜索与排除自己、发送/回复、会话最后一条消息与未读数、标记已读、重复标记、自我保护（不能发给自己）、不存在用户 404、空/超长内容校验和未登录 401。
+
+- 校园邮箱接口覆盖：欢迎邮件与已读状态、收件箱/已发送、发送/回复、收件人格式与站内域校验、空/超长内容、发件人与收件人各自的删除、第三人访问 404、保留账号名注册被拒绝以及未登录 401。
+
+- 管理端账户接口覆盖：列出全部注册账户与 5 个演示账号、按 id 倒序、昵称/邮箱/时间及五个使用量字段、演示账号和注册账户的初始密码字段与实际密码一致、不泄露密码哈希或令牌，以及演示账号可直接登录。
+
+- 学生网页版静态资源覆盖：`/web/` 返回登录页 HTML，`/web/app.js` 与 `/web/styles.css` 可访问，根接口包含 `web: "/web/"`；浏览器端另做了登录、工作台、预约/课表/图书/一卡通/校车/失物招领/座位/报修、消息、邮箱、智能助手多轮对话与待确认操作、我的和退出登录的交互冒烟验证。
 
 ## 重置数据和账号
 
-- 删除 `backend/data/campus.db`（以及 `campus.db-wal`、`campus.db-shm`）后重启后端即可重新播种。
-- 目前没有登录系统，所有预约的 `requester` 都是 `me`；后续接入认证时应在 `bookings` 和 `actions` 中引入用户维度。
+- 删除 `backend/data/campus.db`（以及 `campus.db-wal`、`campus.db-shm`）后重启后端即可重新播种，同时清空所有账号与登录令牌，并重新生成 5 个演示账号。
+- 账号、密码哈希和登录令牌分别在 `users` 与 `auth_tokens` 表；退出登录只撤销当前 token。旧版 `me` 数据不归属任何新账号。
+- 管理端 `/api/admin/*` 还没有管理员鉴权；后续接入管理员账号时应在管理端路由中加入角色/权限校验与操作审计。
 - 待确认操作保存在 `actions` 表；确认、拒绝、失败、过期或取代都会更新状态，历史记录保留。
 
 ## 生产化建议
 
-- 增加用户认证/授权，预约与操作按用户隔离；
+- 为管理端增加管理员认证/授权与操作审计；为账号登录增加找回密码、验证码、登录设备管理和防暴力破解；
 - 为 HTTP 增加限流、日志脱敏和输入长度限制；
 - 对接真实教务/课表/教室系统，替换种子数据；
-- HTTPS、CORS 白名单、CSRF/鉴权、操作审计；
+- 生产环境启用 HTTPS、收紧 CORS 白名单、安全存储移动端令牌并加入限流与审计；
 - 若需要手机离线推理，应改为在 Android 端集成 llama.cpp/MediaPipe 等运行时（当前采用 Ollama 服务方案）。
